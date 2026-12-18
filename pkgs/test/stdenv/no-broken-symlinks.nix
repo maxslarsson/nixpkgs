@@ -38,6 +38,24 @@ let
     ln -s${optionalString (!absolute) "r"} "/etc/my_file" "$out/valid-symlink"
   '';
 
+  # Relative targets with `.`, `..` and repeated slashes, which the hook canonicalizes lexically.
+  mkDanglingSymlinkDotted = ''
+    mkdir -p "$out/subdir"
+    ln -s ./..//dangling "$out/subdir/dangling-symlink"
+  '';
+
+  mkReflexiveSymlinkDotted = ''
+    mkdir -p "$out/subdir"
+    ln -s ../subdir/./reflexive-symlink "$out/subdir/reflexive-symlink"
+  '';
+
+  mkValidSymlinkDotted = ''
+    mkdir -p "$out/subdir/nested"
+    touch "$out/valid"
+    ln -s ../../subdir/.././valid "$out/subdir/nested/valid-symlink"
+    ln -s ..//valid "$out/subdir/valid-symlink"
+  '';
+
   testBuilder =
     {
       name,
@@ -217,6 +235,39 @@ in
   pass-valid-symlink-outside-nix-store-absolute = testBuilder {
     name = "pass-valid-symlink-outside-nix-store-absolute";
     commands = [ (mkValidSymlinkOutsideNixStore true) ];
+  };
+
+  fail-dangling-symlink-relative-dotted =
+    runCommand "fail-dangling-symlink-relative-dotted"
+      {
+        failed = testBuildFailure (testBuilder {
+          name = "fail-dangling-symlink-relative-dotted-inner";
+          commands = [ mkDanglingSymlinkDotted ];
+        });
+      }
+      ''
+        (( 1 == "$(cat "$failed/testBuildFailure.exit")" ))
+        grep -F 'found 1 dangling symlinks, 0 reflexive symlinks and 0 unreadable symlinks' "$failed/testBuildFailure.log"
+        touch $out
+      '';
+
+  fail-reflexive-symlink-relative-dotted =
+    runCommand "fail-reflexive-symlink-relative-dotted"
+      {
+        failed = testBuildFailure (testBuilder {
+          name = "fail-reflexive-symlink-relative-dotted-inner";
+          commands = [ mkReflexiveSymlinkDotted ];
+        });
+      }
+      ''
+        (( 1 == "$(cat "$failed/testBuildFailure.exit")" ))
+        grep -F 'found 0 dangling symlinks, 1 reflexive symlinks and 0 unreadable symlinks' "$failed/testBuildFailure.log"
+        touch $out
+      '';
+
+  pass-valid-symlink-relative-dotted = testBuilder {
+    name = "pass-valid-symlink-relative-dotted";
+    commands = [ mkValidSymlinkDotted ];
   };
 }
 # Skip these tests if symlink permissions are not supported, since the hook won't have anything to report.
